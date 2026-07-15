@@ -10,15 +10,26 @@ from ..client import ICUAPIError, ICUClient
 from ..response_builder import ResponseBuilder
 
 
+def _coerce_number(value: Any) -> float | None:
+    """Accept int/float/numeric-string values for numeric params.
+
+    Some MCP clients deliver numeric arguments as strings; reject nothing
+    that plainly parses as a number.
+    """
+    if value is None or value == "":
+        return None
+    return float(value)
+
+
 async def create_event(
     start_date: Annotated[str, "Start date in YYYY-MM-DD format"],
     name: Annotated[str, "Event name"],
     category: Annotated[str, "Event category: WORKOUT, NOTE, RACE, or GOAL"],
     description: Annotated[str | None, "Event description (optional)"] = None,
     event_type: Annotated[str | None, "Activity type (e.g., Ride, Run, Swim)"] = None,
-    duration_seconds: Annotated[int | None, "Planned duration in seconds"] = None,
-    distance_meters: Annotated[float | None, "Planned distance in meters"] = None,
-    training_load: Annotated[int | None, "Planned training load"] = None,
+    duration_seconds: Annotated[float | int | str | None, "Planned duration in seconds"] = None,
+    distance_meters: Annotated[float | int | str | None, "Planned distance in meters"] = None,
+    training_load: Annotated[float | int | str | None, "Planned training load"] = None,
     ctx: Context | None = None,
 ) -> str:
     """Create a new calendar event (planned workout, note, race, or goal).
@@ -42,11 +53,15 @@ async def create_event(
     assert ctx is not None
     config: ICUConfig = ctx.get_state("config")
 
-    # Validate category
-    valid_categories = ["WORKOUT", "NOTE", "RACE", "GOAL"]
-    if category.upper() not in valid_categories:
+    # Validate category. The API has no plain "RACE"; races are RACE_A/B/C
+    # by priority, so map the documented "RACE" to RACE_A. GOAL maps to TARGET.
+    category = category.upper()
+    category_aliases = {"RACE": "RACE_A", "GOAL": "TARGET"}
+    category = category_aliases.get(category, category)
+    valid_categories = ["WORKOUT", "NOTE", "RACE_A", "RACE_B", "RACE_C", "TARGET", "HOLIDAY"]
+    if category not in valid_categories:
         return ResponseBuilder.build_error_response(
-            f"Invalid category. Must be one of: {', '.join(valid_categories)}",
+            f"Invalid category. Must be one of: {', '.join(valid_categories)} (RACE=RACE_A)",
             error_type="validation_error",
         )
 
@@ -60,11 +75,15 @@ async def create_event(
         )
 
     try:
-        # Build event data
+        duration_seconds = _coerce_number(duration_seconds)
+        distance_meters = _coerce_number(distance_meters)
+        training_load = _coerce_number(training_load)
+
+        # Build event data. The API expects a full local datetime, not a bare date.
         event_data: dict[str, Any] = {
-            "start_date_local": start_date,
+            "start_date_local": f"{start_date}T00:00:00",
             "name": name,
-            "category": category.upper(),
+            "category": category,
         }
 
         if description:
@@ -72,11 +91,11 @@ async def create_event(
         if event_type:
             event_data["type"] = event_type
         if duration_seconds:
-            event_data["moving_time"] = duration_seconds
+            event_data["moving_time"] = int(duration_seconds)
         if distance_meters:
             event_data["distance"] = distance_meters
         if training_load:
-            event_data["icu_training_load"] = training_load
+            event_data["icu_training_load"] = int(training_load)
 
         async with ICUClient(config) as client:
             event = await client.create_event(event_data)
@@ -164,7 +183,7 @@ async def update_event(
         if description is not None:
             event_data["description"] = description
         if start_date is not None:
-            event_data["start_date_local"] = start_date
+            event_data["start_date_local"] = f"{start_date}T00:00:00"
         if event_type is not None:
             event_data["type"] = event_type
         if duration_seconds is not None:

@@ -8,6 +8,39 @@ from ..auth import load_config, validate_credentials
 from ..client import ICUAPIError, ICUClient
 from ..response_builder import ResponseBuilder
 
+# The Intervals.icu API accepts these exact values in the gear "type" field.
+_GEAR_TYPE_MAP = {
+    "BIKE": "Bike",
+    "SHOE": "Shoes",
+    "SHOES": "Shoes",
+    "WETSUIT": "Wetsuit",
+    "ROWING MACHINE": "Rowing Machine",
+    "ROWINGMACHINE": "Rowing Machine",
+    "TRAINER": "Equipment",
+    "SKIS": "Skis",
+    "SNOWBOARD": "Snowboard",
+    "BOAT": "Boat",
+    "BOARD": "Board",
+    "OTHER": "Equipment",
+    "EQUIPMENT": "Equipment",
+}
+
+
+def _normalize_gear_type(gear_type: str) -> str:
+    """Map common gear type spellings (SHOE, SHOES, Bike...) to API values."""
+    return _GEAR_TYPE_MAP.get(gear_type.strip().upper(), gear_type)
+
+
+def _coerce_number(value: Any) -> float | None:
+    """Accept int/float/numeric-string values for numeric params.
+
+    Some MCP clients deliver numeric arguments as strings; reject nothing
+    that plainly parses as a number.
+    """
+    if value is None or value == "":
+        return None
+    return float(value)
+
 
 async def get_gear_list(
     ctx: Context | None = None,
@@ -83,12 +116,16 @@ async def get_gear_list(
                         # Due status
                         if reminder.is_due is not None:
                             reminder_info["is_due"] = reminder.is_due
+                        if reminder.percent_used is not None:
+                            reminder_info["percent_used"] = round(reminder.percent_used, 1)
 
-                        if reminder.due_distance is not None:
-                            reminder_info["due_in_km"] = round(reminder.due_distance / 1000, 2)
-                        if reminder.due_time is not None:
-                            hours = reminder.due_time // 3600
-                            reminder_info["due_in_hours"] = hours
+                        if reminder.distance is not None and reminder.distance_used is not None:
+                            remaining_m = reminder.distance - reminder.distance_used
+                            reminder_info["due_in_km"] = round(remaining_m / 1000, 2)
+                        if reminder.time is not None and reminder.time_used is not None:
+                            reminder_info["due_in_hours"] = int(
+                                (reminder.time - reminder.time_used) // 3600
+                            )
 
                         if reminder.snoozed_until:
                             reminder_info["snoozed_until"] = reminder.snoozed_until
@@ -111,7 +148,10 @@ async def get_gear_list(
 
 async def create_gear(
     name: Annotated[str, "Name of the gear item"],
-    gear_type: Annotated[str, "Type of gear (e.g., 'BIKE', 'SHOE', 'TRAINER', 'WETSUIT', 'OTHER')"],
+    gear_type: Annotated[
+        str, "Type of gear: 'Shoes', 'Bike', 'Wetsuit', 'Rowing Machine', 'Skis', 'Snowboard', "
+        "'Boat', 'Board', or 'Equipment' (SHOE/BIKE/etc. also accepted)"
+    ],
     brand: Annotated[str | None, "Brand name"] = None,
     model: Annotated[str | None, "Model name"] = None,
     active: Annotated[bool, "Whether this gear is actively used"] = True,
@@ -141,7 +181,8 @@ async def create_gear(
         async with ICUClient(config) as client:
             gear_data: dict[str, Any] = {
                 "name": name,
-                "gear_type": gear_type,
+                # Intervals.icu API expects "type" with values like "Shoes", "Bike"
+                "type": _normalize_gear_type(gear_type),
                 "active": active,
                 "primary": primary,
             }
@@ -214,7 +255,7 @@ async def update_gear(
             if name is not None:
                 gear_data["name"] = name
             if gear_type is not None:
-                gear_data["gear_type"] = gear_type
+                gear_data["type"] = _normalize_gear_type(gear_type)
             if brand is not None:
                 gear_data["brand"] = brand
             if model is not None:
@@ -308,9 +349,11 @@ async def create_gear_reminder(
     gear_id: Annotated[str, "ID of the gear item"],
     text: Annotated[str, "Reminder text (e.g., 'Replace chain', 'New shoes')"],
     distance_alert: Annotated[
-        float | None, "Alert every N kilometers (e.g., 500 for every 500km)"
+        float | int | str | None, "Alert every N kilometers (e.g., 500 for every 500km)"
     ] = None,
-    time_alert: Annotated[int | None, "Alert every N hours (e.g., 100 for every 100 hours)"] = None,
+    time_alert: Annotated[
+        float | int | str | None, "Alert every N hours (e.g., 100 for every 100 hours)"
+    ] = None,
     ctx: Context | None = None,
 ) -> str:
     """Create a maintenance reminder for a gear item.
@@ -334,16 +377,20 @@ async def create_gear_reminder(
         )
 
     try:
+        distance_alert = _coerce_number(distance_alert)
+        time_alert = _coerce_number(time_alert)
+
         async with ICUClient(config) as client:
-            reminder_data: dict[str, Any] = {"text": text}
+            # API fields: name (text), distance (meters), time (seconds)
+            reminder_data: dict[str, Any] = {"name": text}
 
             if distance_alert is not None:
                 # Convert km to meters
-                reminder_data["distance_alert"] = int(distance_alert * 1000)
+                reminder_data["distance"] = int(distance_alert * 1000)
 
             if time_alert is not None:
                 # Convert hours to seconds
-                reminder_data["time_alert"] = time_alert * 3600
+                reminder_data["time"] = int(time_alert * 3600)
 
             if distance_alert is None and time_alert is None:
                 return ResponseBuilder.build_error_response(
@@ -382,8 +429,10 @@ async def update_gear_reminder(
     gear_id: Annotated[str, "ID of the gear item"],
     reminder_id: Annotated[int, "ID of the reminder to update"],
     text: Annotated[str | None, "Updated reminder text"] = None,
-    distance_alert: Annotated[float | None, "Updated distance alert in kilometers"] = None,
-    time_alert: Annotated[int | None, "Updated time alert in hours"] = None,
+    distance_alert: Annotated[
+        float | int | str | None, "Updated distance alert in kilometers"
+    ] = None,
+    time_alert: Annotated[float | int | str | None, "Updated time alert in hours"] = None,
     ctx: Context | None = None,
 ) -> str:
     """Update an existing gear maintenance reminder.
@@ -405,19 +454,23 @@ async def update_gear_reminder(
         )
 
     try:
+        distance_alert = _coerce_number(distance_alert)
+        time_alert = _coerce_number(time_alert)
+
         async with ICUClient(config) as client:
+            # API fields: name (text), distance (meters), time (seconds)
             reminder_data: dict[str, Any] = {}
 
             if text is not None:
-                reminder_data["text"] = text
+                reminder_data["name"] = text
 
             if distance_alert is not None:
                 # Convert km to meters
-                reminder_data["distance_alert"] = int(distance_alert * 1000)
+                reminder_data["distance"] = int(distance_alert * 1000)
 
             if time_alert is not None:
                 # Convert hours to seconds
-                reminder_data["time_alert"] = time_alert * 3600
+                reminder_data["time"] = int(time_alert * 3600)
 
             if not reminder_data:
                 return ResponseBuilder.build_error_response(
@@ -440,10 +493,10 @@ async def update_gear_reminder(
             if reminder.is_due is not None:
                 result["is_due"] = reminder.is_due
 
-            if reminder.due_distance is not None:
-                result["due_in_km"] = round(reminder.due_distance / 1000, 2)
-            if reminder.due_time is not None:
-                result["due_in_hours"] = reminder.due_time // 3600
+            if reminder.distance is not None and reminder.distance_used is not None:
+                result["due_in_km"] = round((reminder.distance - reminder.distance_used) / 1000, 2)
+            if reminder.time is not None and reminder.time_used is not None:
+                result["due_in_hours"] = int((reminder.time - reminder.time_used) // 3600)
 
             return ResponseBuilder.build_response(
                 result,

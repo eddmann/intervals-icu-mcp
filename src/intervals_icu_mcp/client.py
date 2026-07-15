@@ -936,9 +936,13 @@ class ICUClient:
         """
         athlete_id = athlete_id or self.config.intervals_icu_athlete_id
         response = await self._request(
-            "POST", f"/athlete/{athlete_id}/gear/{gear_id}/reminders", json=reminder_data
+            "POST", f"/athlete/{athlete_id}/gear/{gear_id}/reminder", json=reminder_data
         )
-        return GearReminder(**response.json())
+        # The API returns the full Gear object; extract the newly added reminder.
+        gear = Gear(**response.json())
+        if gear.reminders:
+            return max(gear.reminders, key=lambda r: r.id or 0)
+        return GearReminder(**reminder_data)
 
     async def update_gear_reminder(
         self,
@@ -961,10 +965,17 @@ class ICUClient:
         athlete_id = athlete_id or self.config.intervals_icu_athlete_id
         response = await self._request(
             "PUT",
-            f"/athlete/{athlete_id}/gear/{gear_id}/reminders/{reminder_id}",
+            f"/athlete/{athlete_id}/gear/{gear_id}/reminder/{reminder_id}",
             json=reminder_data,
         )
-        return GearReminder(**response.json())
+        # The API returns the full Gear object; extract the updated reminder.
+        payload = response.json()
+        if isinstance(payload, dict) and "reminders" in payload:
+            gear = Gear(**payload)
+            for reminder in gear.reminders:
+                if reminder.id == reminder_id:
+                    return reminder
+        return GearReminder(**payload)
 
     # ==================== Sport Settings Endpoints ====================
 

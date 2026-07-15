@@ -378,18 +378,44 @@ class BestEffort(BaseModel):
 
 
 class GearReminder(BaseModel):
-    """Gear maintenance reminder."""
+    """Gear maintenance reminder (fields match the Intervals.icu API schema)."""
 
-    id: int
-    text: str | None = None
-    distance_alert: float | None = Field(None, alias="distance_alert")
-    time_alert: int | None = Field(None, alias="time_alert")
-    due_distance: float | None = Field(None, alias="due_distance")
-    due_time: int | None = Field(None, alias="due_time")
-    is_due: bool | None = Field(None, alias="is_due")
-    snoozed_until: str | None = Field(None, alias="snoozed_until")
+    id: int | None = None
+    gear_id: str | None = None
+    name: str | None = None
+    distance: float | None = None  # Alert threshold in meters
+    time: float | None = None  # Alert threshold in seconds
+    activities: int | None = None
+    days: int | None = None
+    last_reset: str | None = None
+    starting_distance: float | None = None
+    starting_time: float | None = None
+    starting_activities: int | None = None
+    snoozed_until: str | None = None
+    percent_used: float | None = None
+    distance_used: float | None = None
+    time_used: float | None = None
+    activities_used: int | None = None
+    days_used: int | None = None
 
     model_config = ConfigDict(populate_by_name=True)
+
+    # Compatibility accessors for the names the tools were written against
+    @property
+    def text(self) -> str | None:
+        return self.name
+
+    @property
+    def distance_alert(self) -> float | None:
+        return self.distance
+
+    @property
+    def time_alert(self) -> int | None:
+        return int(self.time) if self.time is not None else None
+
+    @property
+    def is_due(self) -> bool | None:
+        return self.percent_used >= 100 if self.percent_used is not None else None
 
 
 class Gear(BaseModel):
@@ -400,7 +426,7 @@ class Gear(BaseModel):
     name: str | None = None
     brand: str | None = None
     model: str | None = None
-    gear_type: str | None = Field(None, alias="gear_type")  # e.g., "BIKE", "SHOE"
+    gear_type: str | None = Field(None, alias="type")  # e.g., "Bike", "Shoes"
     active: bool | None = None
     primary: bool | None = None
     distance: float | None = None  # Total distance in meters
