@@ -172,14 +172,14 @@ async def athlete_profile_resource() -> str:
                 sport_data: list[dict[str, str | int | float | None]] = []
                 for sport in athlete.sport_settings:
                     sport_info: dict[str, str | int | float | None] = {
-                        "type": sport.type,
+                        "types": ", ".join(sport.types) if sport.types else None,
                     }
                     if sport.ftp:
                         sport_info["ftp"] = sport.ftp
-                    if sport.fthr:
-                        sport_info["fthr"] = sport.fthr
-                    if sport.pace_threshold:
-                        sport_info["threshold_pace"] = sport.pace_threshold
+                    if sport.lthr:
+                        sport_info["lthr"] = sport.lthr
+                    if sport.threshold_pace:
+                        sport_info["threshold_pace_mps"] = sport.threshold_pace
                     sport_data.append(sport_info)
                 data["sports"] = sport_data
 

@@ -7,6 +7,7 @@ from fastmcp import Context
 
 from ..auth import ICUConfig
 from ..client import ICUAPIError, ICUClient
+from ..dates import parse_api_date
 from ..response_builder import ResponseBuilder
 
 
@@ -67,7 +68,7 @@ async def get_calendar_events(
                     events_by_date[date] = []
 
                 # Determine relative timing
-                date_obj = datetime.strptime(date, "%Y-%m-%d").date()
+                date_obj = parse_api_date(date)
                 today = datetime.now().date()
 
                 if date_obj == today:
@@ -189,7 +190,7 @@ async def get_upcoming_workouts(
 
             workouts_data: list[dict[str, Any]] = []
             for workout in workouts:
-                date_obj = datetime.strptime(workout.start_date_local, "%Y-%m-%d").date()
+                date_obj = parse_api_date(workout.start_date_local)
                 today = datetime.now().date()
 
                 if date_obj == today:
