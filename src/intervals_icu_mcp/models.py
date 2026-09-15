@@ -32,11 +32,12 @@ class SportSettings(BaseModel):
     """Sport-specific settings for an athlete."""
 
     id: int
-    type: str | None = None
+    types: list[str] = Field(default_factory=list[str])
     ftp: int | None = None
-    fthr: int | None = None
-    pace_threshold: float | None = None
-    swim_threshold: float | None = None
+    lthr: int | None = None
+    max_hr: int | None = None
+    threshold_pace: float | None = None
+    pace_units: str | None = None
 
 
 class Athlete(BaseModel):
