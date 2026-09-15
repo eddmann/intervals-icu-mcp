@@ -1,19 +1,36 @@
 """Event/calendar management tools for Intervals.icu MCP server."""
 
-from datetime import datetime
 from typing import Annotated, Any
 
 from fastmcp import Context
 
 from ..auth import ICUConfig
 from ..client import ICUAPIError, ICUClient
+from ..dates import InvalidDateError, to_api_datetime
 from ..response_builder import ResponseBuilder
+
+VALID_EVENT_CATEGORIES = [
+    "WORKOUT",
+    "RACE_A",
+    "RACE_B",
+    "RACE_C",
+    "NOTE",
+    "PLAN",
+    "HOLIDAY",
+    "SICK",
+    "INJURED",
+    "SET_EFTP",
+    "FITNESS_DAYS",
+    "SEASON_START",
+    "TARGET",
+    "SET_FITNESS",
+]
 
 
 async def create_event(
     start_date: Annotated[str, "Start date in YYYY-MM-DD format"],
     name: Annotated[str, "Event name"],
-    category: Annotated[str, "Event category: WORKOUT, NOTE, RACE, or GOAL"],
+    category: Annotated[str, "Event category, e.g. WORKOUT, RACE_A, RACE_B, RACE_C, NOTE, TARGET"],
     description: Annotated[str | None, "Event description (optional)"] = None,
     event_type: Annotated[str | None, "Activity type (e.g., Ride, Run, Swim)"] = None,
     duration_seconds: Annotated[int | None, "Planned duration in seconds"] = None,
@@ -43,19 +60,19 @@ async def create_event(
     config: ICUConfig = ctx.get_state("config")
 
     # Validate category
-    valid_categories = ["WORKOUT", "NOTE", "RACE", "GOAL"]
+    valid_categories = VALID_EVENT_CATEGORIES
     if category.upper() not in valid_categories:
         return ResponseBuilder.build_error_response(
             f"Invalid category. Must be one of: {', '.join(valid_categories)}",
             error_type="validation_error",
         )
 
-    # Validate date format
+    # Validate and normalise date (API rejects a bare date on write)
     try:
-        datetime.strptime(start_date, "%Y-%m-%d")
-    except ValueError:
+        start_date = to_api_datetime(start_date)
+    except InvalidDateError as exc:
         return ResponseBuilder.build_error_response(
-            "Invalid date format. Please use YYYY-MM-DD format.",
+            str(exc),
             error_type="validation_error",
         )
 
@@ -148,10 +165,10 @@ async def update_event(
     # Validate date format if provided
     if start_date:
         try:
-            datetime.strptime(start_date, "%Y-%m-%d")
-        except ValueError:
+            start_date = to_api_datetime(start_date)
+        except InvalidDateError as exc:
             return ResponseBuilder.build_error_response(
-                "Invalid date format. Please use YYYY-MM-DD format.",
+                str(exc),
                 error_type="validation_error",
             )
 
@@ -322,12 +339,12 @@ async def bulk_create_events(
             # Normalize category to uppercase
             event_data["category"] = event_data["category"].upper()
 
-            # Validate date format
+            # Validate and normalise date (API rejects a bare date on write)
             try:
-                datetime.strptime(event_data["start_date_local"], "%Y-%m-%d")
-            except ValueError:
+                event_data["start_date_local"] = to_api_datetime(event_data["start_date_local"])
+            except InvalidDateError as exc:
                 return ResponseBuilder.build_error_response(
-                    f"Event {i}: Invalid date format. Please use YYYY-MM-DD format.",
+                    f"Event {i}: {exc}",
                     error_type="validation_error",
                 )
 
@@ -452,12 +469,12 @@ async def duplicate_event(
     assert ctx is not None
     config: ICUConfig = ctx.get_state("config")
 
-    # Validate date format
+    # Validate and normalise date (API rejects a bare date on write)
     try:
-        datetime.strptime(new_date, "%Y-%m-%d")
-    except ValueError:
+        new_date = to_api_datetime(new_date)
+    except InvalidDateError as exc:
         return ResponseBuilder.build_error_response(
-            "Invalid date format. Please use YYYY-MM-DD format.",
+            str(exc),
             error_type="validation_error",
         )
 
