@@ -3,11 +3,26 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # Type aliases for common enums
 ActivityType = Literal["Ride", "Run", "Swim", "Walk", "Hike", "VirtualRide", "VirtualRun", "Other"]
-EventCategory = Literal["WORKOUT", "NOTE", "RACE", "GOAL"]
+EventCategory = Literal[
+    "WORKOUT",
+    "RACE_A",
+    "RACE_B",
+    "RACE_C",
+    "NOTE",
+    "PLAN",
+    "HOLIDAY",
+    "SICK",
+    "INJURED",
+    "SET_EFTP",
+    "FITNESS_DAYS",
+    "SEASON_START",
+    "TARGET",
+    "SET_FITNESS",
+]
 
 
 # ==================== Athlete Models ====================
@@ -18,8 +33,23 @@ class SportSettings(BaseModel):
 
     id: int
     type: str | None = None
+    types: list[str] = Field(default_factory=list)
     ftp: int | None = None
+    indoor_ftp: int | None = None
+    lthr: int | None = None
+    max_hr: int | None = None
     fthr: int | None = None
+    power_zones: list[float] | None = None
+    power_zone_names: list[str] | None = None
+    hr_zones: list[int] | None = None
+    hr_zone_names: list[str] | None = None
+    sweet_spot_min: float | None = None
+    sweet_spot_max: float | None = None
+    w_prime: int | None = None
+    p_max: int | None = None
+    threshold_pace: float | None = None
+    pace_units: str | None = None
+    updated: str | None = None
     pace_threshold: float | None = None
     swim_threshold: float | None = None
 
@@ -27,17 +57,22 @@ class SportSettings(BaseModel):
 class Athlete(BaseModel):
     """Full athlete profile information."""
 
+    model_config = ConfigDict(populate_by_name=True)
+
     id: str
     name: str
     email: str | None = None
-    weight: float | None = None
-    dob: str | None = None
+    weight: float | None = Field(None, alias="icu_weight")
+    dob: str | None = Field(None, alias="icu_date_of_birth")
     sex: str | None = None
+    city: str | None = None
+    country: str | None = None
     created: datetime | None = None
     ctl: float | None = None
     atl: float | None = None
     tsb: float | None = None
     ramp_rate: float | None = None
+    icu_resting_hr: int | None = None
     sport_settings: list[SportSettings] = Field(default_factory=list[SportSettings])
 
 
@@ -54,6 +89,13 @@ class AthleteProfile(BaseModel):
 
 
 # ==================== Activity Models ====================
+
+
+class ZoneTime(BaseModel):
+    """Seconds spent in one power zone (id is e.g. "Z1".."Z7" or "SS")."""
+
+    id: str
+    secs: int = 0
 
 
 class ActivitySummary(BaseModel):
@@ -74,6 +116,20 @@ class ActivitySummary(BaseModel):
     average_cadence: float | None = None
     icu_training_load: int | None = None
     icu_intensity: float | None = None
+    # Analysis fields returned by the activities list endpoint (all optional).
+    commute: bool | None = None
+    trainer: bool | None = None
+    icu_ftp: int | None = None
+    lthr: int | None = None
+    icu_weighted_avg_watts: int | None = None
+    icu_joules: int | None = None
+    coasting_time: int | None = None
+    decoupling: float | None = None
+    icu_efficiency_factor: float | None = None
+    icu_zone_times: list[ZoneTime] | None = None
+    icu_hr_zone_times: list[int] | None = None
+    icu_hr_zones: list[int] | None = None
+    icu_power_zones: list[int] | None = None
 
 
 class Activity(ActivitySummary):
@@ -98,8 +154,6 @@ class Activity(ActivitySummary):
     perceived_exertion: int | None = None
     compliance: float | None = None
     avg_lr_balance: float | None = None
-    commute: bool | None = None
-    trainer: bool | None = None
     indoor: bool | None = None
     analyzed: str | None = None
 
@@ -170,7 +224,7 @@ class Event(BaseModel):
 
     id: int
     start_date_local: str  # ISO-8601 date
-    category: str | None = None  # WORKOUT, NOTE, RACE, GOAL
+    category: str | None = None
     name: str | None = None
     description: str | None = None
     type: str | None = None
@@ -188,8 +242,24 @@ class Event(BaseModel):
     athlete_cannot_edit: bool | None = Field(None, alias="athlete_cannot_edit")
     external_id: str | None = Field(None, alias="external_id")
     created_by_id: str | None = Field(None, alias="created_by_id")
+    workout_doc: dict[str, Any] | None = None
+    indoor: bool | None = None
+    target: str | None = None  # AUTO, POWER, HR, PACE
+    tags: list[str] = Field(default_factory=list[str])
+    sub_type: str | None = None  # NONE, COMMUTE, WARMUP, COOLDOWN, RACE
+    load_target: int | None = None
+    time_target: int | None = None
+    for_week: bool | None = None
+    carbs_per_hour: int | None = None
+    plan_folder_id: int | None = None
+    plan_workout_id: int | None = None
 
     model_config = ConfigDict(populate_by_name=True)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def coerce_tags(cls, v: Any) -> list[str]:
+        return v if v is not None else []
 
 
 # ==================== Workout Library Models ====================
@@ -212,8 +282,25 @@ class Workout(BaseModel):
     indoor: bool | None = None
     color: str | None = None
     type: str | None = None
+    workout_doc: dict[str, Any] | None = None
+    day: int | None = None
+    days: int | None = None
+    target: str | None = None  # AUTO, POWER, HR, PACE
+    targets: list[dict[str, Any]] | None = None
+    tags: list[str] = Field(default_factory=list[str])
+    sub_type: str | None = None
+    for_week: bool | None = None
+    hide_from_athlete: bool | None = None
+    carbs_per_hour: int | None = None
+    time: str | None = None
+    updated: str | None = None
 
     model_config = ConfigDict(populate_by_name=True)
+
+    @field_validator("tags", mode="before")
+    @classmethod
+    def coerce_tags(cls, v: Any) -> list[str]:
+        return v if v is not None else []
 
 
 class Folder(BaseModel):
@@ -228,6 +315,17 @@ class Folder(BaseModel):
     duration_weeks: int | None = Field(None, alias="duration_weeks")
     hours_per_week_min: int | None = Field(None, alias="hours_per_week_min")
     hours_per_week_max: int | None = Field(None, alias="hours_per_week_max")
+    type: str | None = None  # FOLDER or PLAN
+    visibility: str | None = None  # PRIVATE or PUBLIC
+    rollout_weeks: int | None = None
+    auto_rollout_day: int | None = None
+    read_only_workouts: bool | None = None
+    starting_ctl: int | None = None
+    starting_atl: int | None = None
+    # API sends these keys present-but-null, so default_factory won't fire; allow None explicitly.
+    activity_types: list[str] | None = None
+    workout_targets: list[str] | None = None
+    blurb: str | None = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -247,12 +345,21 @@ class DataCurvePt(BaseModel):
 
 
 class PowerCurve(BaseModel):
-    """Power curve data for an athlete."""
+    """Power curve data (DataCurve) from the Intervals.icu API.
 
-    name: str | None = None
-    type: str | None = None
-    athlete_id: str | None = None
-    data: list[DataCurvePt] = Field(default_factory=list[DataCurvePt])
+    secs[i] and values[i] are parallel arrays — values[i] is the peak watts
+    at duration secs[i]. activity_id[i] is the activity where that effort occurred.
+    """
+
+    id: str | None = None
+    label: str | None = None
+    start_date_local: str | None = None
+    end_date_local: str | None = None
+    secs: list[int] = Field(default_factory=list[int])
+    values: list[int] = Field(default_factory=list[int])
+    activity_id: list[str] = Field(default_factory=list[str])
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class HRCurve(BaseModel):
@@ -279,12 +386,24 @@ class PaceCurve(BaseModel):
 class AthleteTrainingPlan(BaseModel):
     """Athlete's current training plan."""
 
-    athlete_id: str | None = Field(None, alias="athlete_id")
-    folder_id: int | None = Field(None, alias="folder_id")
-    plan_name: str | None = Field(None, alias="plan_name")
-    start_date_local: str | None = Field(None, alias="start_date_local")
-    end_date_local: str | None = Field(None, alias="end_date_local")
-    weeks_remaining: int | None = Field(None, alias="weeks_remaining")
+    id: str | None = None
+    training_plan_id: int | None = None
+    training_plan_start_date: str | None = None
+    training_plan_alias: str | None = None
+    training_plan_last_applied: str | None = None
+    timezone: str | None = None
+    training_plan: "Folder | None" = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class SharedWith(BaseModel):
+    """Athlete a folder is shared with."""
+
+    id: str
+    name: str | None = None
+    can_edit: bool | None = Field(None, alias="canEdit")
+    email: str | None = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -340,9 +459,17 @@ class Interval(BaseModel):
 
 
 class ActivityStreams(BaseModel):
-    """Time-series data streams for an activity."""
+    """Time-series data streams for an activity.
+
+    Note: when fetching all streams (no type filter), the API returns fixed_watts
+    renamed to 'raw_watts'. When specific types are requested including 'watts',
+    fixed_watts is returned as 'watts'.
+    """
+
+    model_config = ConfigDict(extra="allow")
 
     watts: list[int | None] | None = None
+    raw_watts: list[int | None] | None = None  # returned when types=null
     heartrate: list[int | None] | None = None
     cadence: list[int | None] | None = None
     velocity_smooth: list[float | None] | None = None
@@ -419,7 +546,7 @@ class HistogramBin(BaseModel):
 
     min: float  # Minimum value for this bin
     max: float  # Maximum value for this bin
-    count: int  # Number of data points in this bin
+    count: int | None = None  # Number of data points (API may omit, returning only secs)
     secs: int | None = None  # Time spent in this bin (seconds)
 
 

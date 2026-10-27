@@ -7,12 +7,18 @@ from fastmcp import Context
 
 from ..auth import ICUConfig
 from ..client import ICUAPIError, ICUClient
+from ..formatters import normalize_intensity
 from ..response_builder import ResponseBuilder
 
 
 async def get_calendar_events(
     days_ahead: Annotated[int, "Number of days to look ahead"] = 7,
     days_back: Annotated[int, "Number of days to look back"] = 0,
+    include_descriptions: Annotated[
+        bool,
+        "Include event descriptions (default true). Set false for a compact view of what is "
+        "scheduled; descriptions are the bulk of the payload.",
+    ] = True,
     ctx: Context | None = None,
 ) -> str:
     """Get planned events and workouts from the calendar.
@@ -23,6 +29,7 @@ async def get_calendar_events(
     Args:
         days_ahead: Number of days to look ahead (default 7)
         days_back: Number of days to look back (default 0)
+        include_descriptions: Include event descriptions (default true)
 
     Returns:
         JSON string with calendar events
@@ -62,12 +69,13 @@ async def get_calendar_events(
             # Group events by date
             events_by_date: dict[str, list[dict[str, Any]]] = {}
             for event in events:
-                date = event.start_date_local
+                # start_date_local may be "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM:SS"
+                date = event.start_date_local[:10]
                 if date not in events_by_date:
                     events_by_date[date] = []
 
                 # Determine relative timing
-                date_obj = datetime.strptime(date, "%Y-%m-%d").date()
+                date_obj = datetime.fromisoformat(date).date()
                 today = datetime.now().date()
 
                 if date_obj == today:
@@ -80,6 +88,7 @@ async def get_calendar_events(
                     relative_timing = f"in_{days_until}_days"
 
                 event_item: dict[str, Any] = {
+                    "id": event.id,
                     "date": date,
                     "relative_timing": relative_timing,
                     "name": event.name or event.category or "Event",
@@ -103,17 +112,17 @@ async def get_calendar_events(
                         event_item["training_load"] = event.icu_training_load
 
                     if event.icu_intensity:
-                        event_item["intensity_factor"] = event.icu_intensity
+                        event_item["intensity_factor"] = normalize_intensity(event.icu_intensity)
 
                 # Description
-                if event.description:
+                if event.description and include_descriptions:
                     event_item["description"] = event.description.strip()
 
                 events_by_date[date].append(event_item)
 
             # Calculate summary
             workout_count = sum(1 for e in events if e.category == "WORKOUT")
-            race_count = sum(1 for e in events if e.category == "RACE")
+            race_count = sum(1 for e in events if (e.category or "").startswith("RACE"))
             note_count = sum(1 for e in events if e.category == "NOTE")
             goal_count = sum(1 for e in events if e.category == "GOAL")
 
@@ -189,7 +198,7 @@ async def get_upcoming_workouts(
 
             workouts_data: list[dict[str, Any]] = []
             for workout in workouts:
-                date_obj = datetime.strptime(workout.start_date_local, "%Y-%m-%d").date()
+                date_obj = datetime.fromisoformat(workout.start_date_local).date()
                 today = datetime.now().date()
 
                 if date_obj == today:
@@ -222,7 +231,7 @@ async def get_upcoming_workouts(
                     workout_item["training_load"] = workout.icu_training_load
 
                 if workout.icu_intensity:
-                    workout_item["intensity_factor"] = workout.icu_intensity
+                    workout_item["intensity_factor"] = normalize_intensity(workout.icu_intensity)
 
                 # Workout description
                 if workout.description:
@@ -295,7 +304,7 @@ async def get_event(
             if event.icu_training_load:
                 metrics["training_load"] = event.icu_training_load
             if event.icu_intensity:
-                metrics["intensity_factor"] = event.icu_intensity
+                metrics["intensity_factor"] = normalize_intensity(event.icu_intensity)
             if event.joules:
                 metrics["joules"] = event.joules
             if event.joules_above_ftp:
